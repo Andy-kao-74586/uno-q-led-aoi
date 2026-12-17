@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UNO Q LED 矩陣檢測｜V26 RGB 光暈判色</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #101720;
+      --surface: #19232f;
+      --border: #3a4b5e;
+      --text: #f0f5fc;
+      --muted: #b5c5d8;
+      --accent: #8ce5df;
+      --base: #263749;
+      --on: #6db5ff;
+      --ok: #5dd9b3;
+      --bad: #ff8b91;
+      --warn: #ffc266;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
+    main { width: min(1200px, 100% - 36px); margin: 34px auto 55px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(25px, 3.5vw, 38px); letter-spacing: -.04em; }
+    h2 { font-size: 18px; }
+    h3 { font-size: 15px; }
+    header { margin-bottom: 22px; }
+    header p, .hint, .legend, .muted { color: var(--muted); }
+    .panels { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(315px, 1fr); gap: 16px; align-items: start; }
+    .panel { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .top { justify-content: space-between; margin-bottom: 12px; }
+    .camera-tools > select { flex: 1 1 150px; max-width: 100%; }
+    button, input, select { min-height: 39px; padding: 6px 10px; border-radius: 7px; font: inherit; border: 1px solid var(--border); }
+    button, select, input { background: #263749; color: var(--text); }
+    button { cursor: pointer; }
+    button.primary { color: #122629; background: var(--accent); font-weight: 700; border-color: transparent; }
+    button:disabled, input:disabled, select:disabled { opacity: .48; cursor: default; }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+    input { width: 72px; }
+    input[type="range"] { flex: 1; min-width: 110px; accent-color: var(--accent); }
+    .camera-settings { margin-top: 10px; }
+    .exposure-slider:not([hidden]) { display: flex; margin-top: 8px; }
+    #exposure-value { min-width: 5em; text-align: right; }
+    .stage { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; margin: 12px 0; overflow: hidden; border-radius: 8px; background: #0a1017; }
+    video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    canvas { pointer-events: none; }
+    .rgb-tile { position: static; width: 75px; height: 75px; display: block; image-rendering: pixelated; border-radius: 4px; }
+    #rgb-evidence table { min-width: 580px; table-layout: fixed; }
+    #rgb-evidence td p { font-size: 14px; }
+    .hint { font-size: 14px; margin-top: 6px; }
+    .status { min-height: 3em; }
+    .legend:not([hidden]) { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
+    .key { display: inline-flex; align-items: center; gap: 6px; }
+    .key::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--key); }
+    .badge { display: inline-flex; align-items: center; min-height: 30px; padding: 2px 10px; border-radius: 6px; background: var(--base); font: 700 14px ui-monospace, monospace; color: var(--muted); }
+    .badge[data-state="PASS"] { color: var(--ok); }
+    .badge[data-state="FAIL"] { color: var(--bad); }
+    .badge[data-state="SKIP"] { color: var(--warn); }
+    .test-tools { margin-bottom: 10px; }
+    .test-tools label { display: inline-flex; gap: 7px; align-items: center; }
+    .summary { min-height: 3em; margin: 12px 0; }
+    progress { width: 100%; accent-color: var(--accent); }
+    details summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
+    .block-table { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    td p { margin-top: 3px; color: var(--muted); }
+    .matrix { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; margin: 6px 0 15px; max-width: 410px; }
+    .dot { aspect-ratio: 1; min-width: 0; border-radius: 50%; background: var(--base); border: 1px solid #4b6176; }
+    .dot.on { background: var(--on); }
+    .dot.off { background: #4d5c71; }
+    .dot { display: grid; place-items: center; font: 600 12px ui-monospace, monospace; color: white; }
+    .dot.on { color: #0c2340; }
+    .dot.mismatch { outline: 2px solid var(--bad); }
+    #point-maps:not([hidden]) { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-top: 14px; }
+    #point-maps .matrix { gap: 7px; margin: 10px 0; }
+    .details { margin-top: 16px; }
+    .measurements { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin: 12px 0 16px; }
+    .measurements div { border: 1px solid var(--border); border-radius: 7px; padding: 8px; }
+    .measurements dt { color: var(--muted); font-size: 13px; }
+    .measurements dd { margin: 2px 0 0; font: 700 17px/1.2 ui-monospace, monospace; }
+    .positions { display: grid; grid-template-columns: minmax(95px, max-content) minmax(0, 1fr); gap: 8px 12px; margin: 12px 0; }
+    .positions dt { color: var(--muted); }
+    .positions dd { margin: 0; overflow-wrap: anywhere; }
+    @media (max-width: 800px) { .panels { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 400px) {
+      main { width: calc(100% - 20px); margin-top: 20px; }
+      .panel { padding: 12px; }
+      .matrix { gap: 4px; }
+    }
+  </style>
+  <script src="aoi.js?v=26" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>UNO Q LED 矩陣檢測 · V26 RGB 光暈判色</h1>
+      <p>8 列 × 13 欄 · 104 顆 LED · 9 個矩形區塊</p>
+    </header>
+    <div class="panels">
+      <section class="panel" aria-labelledby="camera-title">
+        <div class="top line"><h2 id="camera-title">相機與即時追蹤</h2></div>
+        <div class="line camera-tools">
+          <button id="start" class="primary">開啟攝影機</button>
+          <select id="cameras" aria-label="攝影機" disabled></select>
+          <button id="locate" disabled>重新自動定位</button>
+        </div>
+        <div class="line">
+          <label for="orientation">板子方向</label>
+          <select id="orientation">
+            <option value="auto" selected>自動（看綠色電源燈）</option>
+            <option value="usb-right">USB-C 在右，矩陣在左上</option>
+            <option value="usb-left">USB-C 在左，矩陣在右下</option>
+          </select>
+        </div>
+        <div id="stage" class="stage">
+          <p id="placeholder" class="muted">尚未開啟攝影機</p>
+          <video id="video" autoplay muted playsinline hidden></video>
+          <canvas id="overlay" aria-hidden="true"></canvas>
+        </div>
+        <div id="camera-settings" class="camera-settings" hidden>
+          <div class="line">
+            <label for="exposure-mode">相機曝光</label>
+            <select id="exposure-mode" aria-describedby="exposure-note">
+              <option value="auto">自動</option>
+              <option id="exposure-compensation" value="compensation" disabled>曝光補償</option>
+              <option id="exposure-manual" value="manual" disabled>固定曝光</option>
+            </select>
+            <label for="matrix-light">矩陣亮度</label>
+            <select id="matrix-light">
+              <option value="auto">自動</option>
+              <option value="reduced">降亮</option>
+              <option value="low">低亮</option>
+              <option value="normal">全亮</option>
+            </select>
+            <button id="pause-locate" type="button" hidden>暫停定位</button>
+          </div>
+          <div id="exposure-slider" class="line exposure-slider" hidden>
+            <label id="exposure-label" for="exposure-input">曝光值</label>
+            <input id="exposure-input" type="range">
+            <output id="exposure-value" for="exposure-input"></output>
+          </div>
+          <p id="exposure-note" class="hint" role="status">正在讀取相機功能。</p>
+        </div>
+        <p id="status" class="status" role="status">開啟攝影機後，將整片點矩陣放入畫面。可手持板子緩慢移動。</p>
+        <div id="power-check" hidden>
+          <p class="hint">看即時畫面中 USB-C 附近的固定綠色電源燈，確認是否亮起。</p>
+          <div class="line">
+            <button id="power-on">已看見綠燈亮起</button>
+            <button id="power-off">位置清楚，綠燈未亮</button>
+            <button id="power-skip">畫面無法確認</button>
+          </div>
+        </div>
+        <div class="legend" id="pose-legend">
+          <span class="key" style="--key:var(--ok)">找到中心</span>
+          <span class="key" style="--key:var(--warn)">幾何推估位置</span>
+        </div>
+        <p class="hint" id="point-legend" hidden>上次取樣位置 · 藍圈亮、灰圈暗。矩陣現已恢復全亮。</p>
+      </section>
+      <section class="panel" aria-labelledby="test-title">
+        <div class="top line">
+          <h2 id="test-title">檢測</h2>
+          <output id="verdict" class="badge">待定位</output>
+        </div>
+        <div class="test-tools line">
+          <button id="batch" class="primary" disabled>矩形區塊亮暗檢測</button>
+          <button id="suite" disabled>板載光學全檢</button>
+          <button id="rgb-calibrate" disabled>RGB 校正與檢測</button>
+        </div>
+        <p id="summary" class="summary" role="status">定位完成後可開始檢測。</p>
+        <progress id="batch-progress" max="9" value="0" aria-label="區塊檢測進度" hidden></progress>
+        <details open>
+          <summary>區內暗點模擬</summary>
+          <div class="test-tools line">
+            <label for="simulate-zone">區塊</label>
+            <select id="simulate-zone">
+              <option>A1</option><option>A2</option><option>A3</option>
+              <option>B1</option><option selected>B2</option><option>B3</option>
+              <option>C1</option><option>C2</option><option>C3</option>
+            </select>
+            <label for="fault-count">暗點數</label>
+            <select id="fault-count"><option value="0">0 顆（全亮對照）</option><option value="4" selected>4 顆</option><option value="5">5 顆</option></select>
+            <button id="simulate-points" class="primary" disabled>開始檢測</button>
+            <button id="simulate-block" disabled>整區熄不掉</button>
+          </div>
+          <p class="hint">由相機獨立判斷區內亮暗。影像不足時自動重拍一次，仍無法判讀則整次 SKIP。</p>
+        </details>
+        <details>
+          <summary>區塊量測診斷</summary>
+          <div class="test-tools line">
+            <label for="diag-zone">區塊</label>
+            <select id="diag-zone"><option>B1</option><option>B2</option><option>A1</option></select>
+            <label><input id="diag-unchanged" type="checkbox" style="width:auto;min-height:auto">保持亮著對照</label>
+            <button id="diag-run" disabled>記錄亮暗與全滅底圖</button>
+            <button id="diag-csv" disabled>下載 CSV</button>
+          </div>
+          <p id="diag-note" class="hint" role="status">請先將板子和鏡頭放穩。診斷會短暫關掉整片矩陣。</p>
+        </details>
+      </section>
+    </div>
+    <section class="panel details" id="details" aria-labelledby="details-title" hidden>
+      <h2 id="details-title">檢測明細</h2>
+      <dl id="measurements" class="measurements"></dl>
+      <p id="metric-note" class="hint"></p>
+      <div id="point-maps" hidden>
+        <div><h3>預期亮暗</h3><div id="planned-map" class="matrix"></div></div>
+        <div><h3>相機判讀</h3><div id="measured-map" class="matrix"></div></div>
+      </div>
+      <dl id="positions" class="positions"></dl>
+      <div id="batch-detail" hidden>
+        <h3 id="batch-title">九個矩形區塊的結果</h3>
+        <div class="block-table">
+          <table aria-labelledby="batch-title">
+            <thead>
+              <tr><th scope="col">區塊</th><th scope="col">矩陣範圍</th><th scope="col">熄滅後亮度</th><th scope="col">重亮後亮度</th><th scope="col">結果</th></tr>
+            </thead>
+            <tbody id="block-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <section class="panel details" id="rgb-report" aria-labelledby="rgb-title" hidden>
+      <h2 id="rgb-title">RGB 指示燈校正與檢測</h2>
+      <p id="rgb-status" role="status"></p>
+      <dl id="rgb-rows" class="positions"></dl>
+    </section>
+    <section class="panel details" id="suite-details" aria-labelledby="suite-title" hidden>
+      <div class="top line">
+        <h2 id="suite-title">板載光學全檢明細</h2>
+        <output id="suite-verdict" class="badge">測試中</output>
+      </div>
+      <p id="suite-status" role="status"></p>
+      <dl id="suite-rows" class="positions"></dl>
+    </section>
+    <section class="panel details" id="rgb-evidence" hidden>
+      <div class="top line">
+        <h2>RGB 局部影像</h2>
+        <button id="rgb-csv">下載 RGB CSV</button>
+      </div>
+      <p class="hint">每格中央是定位中心。上方欄名為指令，圖片下方為相機判讀。複測按藍、綠、紅的順序拍攝，表格仍依紅、綠、藍排列。</p>
+      <div class="block-table">
+        <table aria-label="RGB 校正與判色影像">
+          <thead><tr><th>燈號</th><th>初始熄滅</th><th>紅</th><th>綠</th><th>藍</th><th>最後熄滅</th></tr></thead>
+          <tbody id="rgb-samples"></tbody>
+        </table>
+      </div>
+      <p class="hint">縮圖顯示第二組的中位影像。下方附上判讀依據。光暈取外圈色光，中心取小光點，底圖比對檢查是否回到熄滅狀態。CSV 含兩組數據，不含影像。</p>
+    </section>
+  </main>
+</body>
+</html>

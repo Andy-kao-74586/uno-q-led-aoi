@@ -1,0 +1,4 @@
+name: Matrix_AOI_V26_RGB_Halo
+description: Arduino UNO Q V26 RGB 光暈判色、熄滅比對與區內亮暗二元判讀
+bricks:
+  - arduino:web_ui
